@@ -1,0 +1,5 @@
+#include "Events.h"
+
+wxDEFINE_EVENT(EVT_SERIAL_DATA, wxThreadEvent);
+wxDEFINE_EVENT(EVT_SERIAL_ERROR, wxThreadEvent);
+wxDEFINE_EVENT(EVT_SERIAL_WRITE_COMPLETE, wxThreadEvent);
