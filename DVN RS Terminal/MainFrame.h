@@ -40,7 +40,7 @@ private:
 	void BuildInterface();
 	void RefreshPorts();
 	void UpdateControls();
-	void SetConnectionStatus(const wxString& text, bool error = false);
+	void SetConnectionStatus(const wxString& text);
 	void SendInput();
 	void AddCommandToHistory(const wxString& command);
 	void NavigateCommandHistory(int direction);
