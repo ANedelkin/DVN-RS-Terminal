@@ -8,7 +8,7 @@ wxString FormatSerialFailure(const SerialFailure& failure) {
 	if (failure.errorCode == ERROR_TIMEOUT ||
 		failure.errorCode == ERROR_SEM_TIMEOUT) {
 		if (failure.operation.starts_with(L"Opening"))
-			return "Port opening timed out";
+			return "Opening connection to port timed out";
 		return "Send operation timed out";
 	}
 
