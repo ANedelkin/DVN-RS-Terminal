@@ -30,8 +30,26 @@ const wxColour ERROR_TEXT(180, 35, 35);
 constexpr std::size_t MAX_COMMAND_HISTORY = 100;
 
 struct WriteCompletion {
+	std::uint64_t connectionId = 0;
 	std::vector<unsigned char> bytes;
 	SerialResult result;
+};
+
+struct OpenCompletion {
+	std::uint64_t connectionId = 0;
+	std::wstring portName;
+	std::shared_ptr<SerialPort> port;
+	SerialResult result;
+};
+
+struct SerialDataEvent {
+	std::uint64_t connectionId = 0;
+	std::vector<unsigned char> data;
+};
+
+struct SerialErrorEvent {
+	std::uint64_t connectionId = 0;
+	SerialFailure failure;
 };
 
 wxString EscapeByte(unsigned char byte) {
@@ -51,14 +69,7 @@ bool IsOrdinaryByte(unsigned char byte) {
 } // namespace
 
 MainFrame::MainFrame()
-	: wxFrame(nullptr, wxID_ANY, PRODUCT_NAME),
-	serialPort_(
-		[this](std::vector<unsigned char> data) {
-			QueueSerialData(std::move(data));
-		},
-		[this](SerialFailure failure) {
-			QueueSerialError(std::move(failure));
-		}) {
+	: wxFrame(nullptr, wxID_ANY, PRODUCT_NAME) {
 	BuildInterface();
 	SetSize(wxSize(FromDIP(820), FromDIP(560)));
 	SetMinSize(wxSize(FromDIP(580), FromDIP(360)));
@@ -66,6 +77,7 @@ MainFrame::MainFrame()
 
 	Bind(EVT_SERIAL_DATA, &MainFrame::OnSerialData, this);
 	Bind(EVT_SERIAL_ERROR, &MainFrame::OnSerialError, this);
+	Bind(EVT_SERIAL_OPEN_COMPLETE, &MainFrame::OnSerialOpenComplete, this);
 	Bind(EVT_SERIAL_WRITE_COMPLETE, &MainFrame::OnSerialWriteComplete, this);
 	Bind(wxEVT_CLOSE_WINDOW, &MainFrame::OnFrameClose, this);
 
@@ -75,7 +87,12 @@ MainFrame::MainFrame()
 
 MainFrame::~MainFrame() {
 	shuttingDown_ = true;
-	serialPort_.Close();
+	if (activeOpenCancelled_) activeOpenCancelled_->store(true);
+	for (auto& thread : openThreads_)
+		if (thread.joinable()) CancelSynchronousIo(thread.native_handle());
+	for (auto& thread : openThreads_)
+		if (thread.joinable()) thread.join();
+	if (serialPort_) serialPort_->Close();
 	if (sendThread_.joinable()) sendThread_.join();
 }
 
@@ -93,7 +110,7 @@ void MainFrame::BuildInterface() {
 		wxDefaultPosition, wxSize(FromDIP(110), -1), 0, nullptr, wxCB_READONLY);
 	connectionSizer->Add(portChoice_, 0, wxRIGHT, FromDIP(4));
 	openButton_ = new wxButton(contentPanel, wxID_ANY, "Open");
-	closeButton_ = new wxButton(contentPanel, wxID_ANY, "Close");
+	closeButton_ = new wxButton(contentPanel, wxID_ANY, "Cancel");
 	connectionSizer->Add(openButton_, 0, wxRIGHT, FromDIP(3));
 	connectionSizer->Add(closeButton_, 0, wxRIGHT, FromDIP(5));
 	connectionSizer->Add(new wxStaticLine(contentPanel, wxID_ANY, wxDefaultPosition,
@@ -127,6 +144,7 @@ void MainFrame::BuildInterface() {
 	input_->Bind(wxEVT_KEY_DOWN, &MainFrame::OnInputKeyDown, this);
 	portChoice_->Bind(wxEVT_COMBOBOX_DROPDOWN,
 		&MainFrame::OnPortDropdown, this);
+	portChoice_->Bind(wxEVT_COMBOBOX, &MainFrame::OnPortSelected, this);
 }
 
 void MainFrame::RefreshPorts() {
@@ -151,11 +169,14 @@ void MainFrame::RefreshPorts() {
 
 void MainFrame::UpdateControls() {
 	const bool disconnected = state_ == ConnectionState::Disconnected;
+	const bool queued = state_ == ConnectionState::Queued;
+	const bool opening = state_ == ConnectionState::Opening;
 	const bool connected = state_ == ConnectionState::Connected;
-	portChoice_->Enable(disconnected);
+	portChoice_->Enable(disconnected || queued);
 	openButton_->Enable(disconnected && !ports_.empty() &&
 		portChoice_->GetSelection() != wxNOT_FOUND);
-	closeButton_->Enable(connected);
+	closeButton_->SetLabel(connected ? "Close" : "Cancel");
+	closeButton_->Enable(queued || opening || connected);
 	input_->Enable(connected && !sendInProgress_);
 	sendButton_->Enable(connected && !sendInProgress_);
 }
@@ -194,10 +215,14 @@ void MainFrame::SendInput() {
 	sendInProgress_ = true;
 	SetConnectionStatus("Sending...");
 	UpdateControls();
-	sendThread_ = std::thread([this, bytes = std::move(bytes)]() mutable {
-		SerialResult result = serialPort_.WriteAll(bytes);
+	const auto port = serialPort_;
+	const std::uint64_t connectionId = activeConnectionId_;
+	sendThread_ = std::thread([this, port, connectionId,
+		bytes = std::move(bytes)]() mutable {
+		SerialResult result = port->WriteAll(bytes);
 		auto* event = new wxThreadEvent(EVT_SERIAL_WRITE_COMPLETE);
-		event->SetPayload(WriteCompletion{ std::move(bytes), std::move(result) });
+		event->SetPayload(WriteCompletion{ connectionId, std::move(bytes),
+			std::move(result) });
 		wxQueueEvent(this, event);
 	});
 }
@@ -229,15 +254,17 @@ void MainFrame::NavigateCommandHistory(int direction) {
 	input_->SetInsertionPointEnd();
 }
 
-void MainFrame::QueueSerialData(std::vector<unsigned char> data) {
+void MainFrame::QueueSerialData(std::uint64_t connectionId,
+	std::vector<unsigned char> data) {
 	auto* event = new wxThreadEvent(EVT_SERIAL_DATA);
-	event->SetPayload(std::move(data));
+	event->SetPayload(SerialDataEvent{ connectionId, std::move(data) });
 	wxQueueEvent(this, event);
 }
 
-void MainFrame::QueueSerialError(SerialFailure failure) {
+void MainFrame::QueueSerialError(std::uint64_t connectionId,
+	SerialFailure failure) {
 	auto* event = new wxThreadEvent(EVT_SERIAL_ERROR);
-	event->SetPayload(std::move(failure));
+	event->SetPayload(SerialErrorEvent{ connectionId, std::move(failure) });
 	wxQueueEvent(this, event);
 }
 
@@ -293,43 +320,81 @@ void MainFrame::AppendStyled(const wxString& text, const wxColour& colour) {
 	history_->AppendText(text);
 }
 
+void MainFrame::StartOpen(const std::wstring& portName) {
+	const std::uint64_t connectionId = nextConnectionId_++;
+	auto cancelled = std::make_shared<std::atomic_bool>(false);
+	auto port = std::make_shared<SerialPort>(
+		[this, connectionId](std::vector<unsigned char> data) {
+			QueueSerialData(connectionId, std::move(data));
+		},
+		[this, connectionId](SerialFailure failure) {
+			QueueSerialError(connectionId, std::move(failure));
+		});
+	state_ = ConnectionState::Opening;
+	activeOpenId_ = connectionId;
+	activeOpenCancelled_ = cancelled;
+	SetConnectionStatus("Opening " + wxString(portName) + "...");
+	UpdateControls();
+	openThreads_.emplace_back([this, connectionId, portName, port, cancelled]() {
+		SerialResult result = port->Open(portName, *cancelled);
+		if (result.ok && cancelled->load()) port->Close();
+		auto* event = new wxThreadEvent(EVT_SERIAL_OPEN_COMPLETE);
+		event->SetPayload(OpenCompletion{ connectionId, portName, port,
+			std::move(result) });
+		wxQueueEvent(this, event);
+	});
+}
+
 void MainFrame::OnOpen(wxCommandEvent&) {
 	const int selection = portChoice_->GetSelection();
 	if (selection == wxNOT_FOUND ||
 		static_cast<std::size_t>(selection) >= ports_.size()) return;
 
 	const std::wstring portName = ports_[selection].name;
-	state_ = ConnectionState::Opening;
-	SetConnectionStatus("Opening " + wxString(portName) + "...");
-	UpdateControls();
-
-	const SerialResult result = serialPort_.Open(portName);
-	if (!result.ok) {
-		state_ = ConnectionState::Disconnected;
-		const wxString message = FormatSerialFailure(result.failure);
-		AppendStatus(message, true);
-		connectedPort_.clear();
-		SetConnectionStatus("Disconnected");
+	if (cleanupOpenId_ != 0) {
+		queuedOpen_ = true;
+		queuedPortName_ = portName;
+		state_ = ConnectionState::Queued;
+		SetConnectionStatus("Waiting for " + wxString(portName) +
+			" to become available...");
 		UpdateControls();
-		wxMessageBox(message, "Unable to open port", wxOK | wxICON_ERROR, this);
 		return;
 	}
-
-	state_ = ConnectionState::Connected;
-	connectedPort_ = wxString(portName);
-	AppendStatus("Connected to " + wxString(portName));
-	SetConnectionStatus("Connected to " + connectedPort_);
-	UpdateControls();
-	input_->SetFocus();
+	StartOpen(portName);
 }
 
 void MainFrame::OnClosePort(wxCommandEvent&) {
+	if (state_ == ConnectionState::Queued) {
+		queuedOpen_ = false;
+		queuedPortName_.clear();
+		state_ = ConnectionState::Disconnected;
+		AppendStatus("Queued connection attempt cancelled");
+		SetConnectionStatus("Disconnected");
+		UpdateControls();
+		return;
+	}
+	if (state_ == ConnectionState::Opening) {
+		activeOpenCancelled_->store(true);
+		if (!openThreads_.empty() && openThreads_.back().joinable())
+			CancelSynchronousIo(openThreads_.back().native_handle());
+		cleanupOpenId_ = activeOpenId_;
+		activeOpenId_ = 0;
+		activeOpenCancelled_.reset();
+		state_ = ConnectionState::Disconnected;
+		connectedPort_.clear();
+		AppendStatus("Connection attempt cancelled");
+		SetConnectionStatus("Disconnected");
+		UpdateControls();
+		return;
+	}
 	if (state_ != ConnectionState::Connected) return;
 	state_ = ConnectionState::Closing;
 	UpdateControls();
-	serialPort_.Close();
+	serialPort_->Close();
 	if (sendThread_.joinable()) sendThread_.join();
 	sendInProgress_ = false;
+	serialPort_.reset();
+	activeConnectionId_ = 0;
 	state_ = ConnectionState::Disconnected;
 	connectedPort_.clear();
 	AppendStatus("Disconnected");
@@ -358,28 +423,47 @@ void MainFrame::OnInputKeyDown(wxKeyEvent& event) {
 }
 
 void MainFrame::OnPortDropdown(wxCommandEvent& event) {
-	if (state_ == ConnectionState::Disconnected) {
+	if (state_ == ConnectionState::Disconnected ||
+		state_ == ConnectionState::Queued) {
 		RefreshPorts();
 		UpdateControls();
 	}
 	event.Skip();
 }
 
+void MainFrame::OnPortSelected(wxCommandEvent& event) {
+	if (state_ == ConnectionState::Queued) {
+		const int selection = portChoice_->GetSelection();
+		if (selection != wxNOT_FOUND &&
+			static_cast<std::size_t>(selection) < ports_.size()) {
+			queuedPortName_ = ports_[selection].name;
+			SetConnectionStatus("Waiting for " + wxString(queuedPortName_) +
+				" to become available...");
+		}
+	}
+	event.Skip();
+}
+
 void MainFrame::OnSerialData(wxThreadEvent& event) {
-	AppendBytes(Direction::Receive,
-		event.GetPayload<std::vector<unsigned char>>());
+	SerialDataEvent data = event.GetPayload<SerialDataEvent>();
+	if (state_ != ConnectionState::Connected ||
+		data.connectionId != activeConnectionId_) return;
+	AppendBytes(Direction::Receive, data.data);
 }
 
 void MainFrame::OnSerialError(wxThreadEvent& event) {
+	SerialErrorEvent error = event.GetPayload<SerialErrorEvent>();
 	if (shuttingDown_ || state_ == ConnectionState::Closing ||
-		state_ == ConnectionState::Disconnected) return;
-	const SerialFailure failure = event.GetPayload<SerialFailure>();
-	const wxString message = FormatSerialFailure(failure);
+		state_ == ConnectionState::Disconnected ||
+		error.connectionId != activeConnectionId_) return;
+	const wxString message = FormatSerialFailure(error.failure);
 	AppendStatus(message, true);
 	state_ = ConnectionState::Closing;
-	serialPort_.Close();
+	serialPort_->Close();
 	if (sendThread_.joinable()) sendThread_.join();
 	sendInProgress_ = false;
+	serialPort_.reset();
+	activeConnectionId_ = 0;
 	state_ = ConnectionState::Disconnected;
 	connectedPort_.clear();
 	SetConnectionStatus("Disconnected - communication error");
@@ -388,18 +472,62 @@ void MainFrame::OnSerialError(wxThreadEvent& event) {
 		this);
 }
 
+void MainFrame::OnSerialOpenComplete(wxThreadEvent& event) {
+	OpenCompletion completion = event.GetPayload<OpenCompletion>();
+
+	if (shuttingDown_) return;
+	if (completion.connectionId == cleanupOpenId_) {
+		cleanupOpenId_ = 0;
+		if (queuedOpen_) {
+			const std::wstring portName = std::move(queuedPortName_);
+			queuedOpen_ = false;
+			queuedPortName_.clear();
+			StartOpen(portName);
+		}
+		else {
+			UpdateControls();
+		}
+		return;
+	}
+	if (completion.connectionId != activeOpenId_) return;
+	activeOpenId_ = 0;
+	activeOpenCancelled_.reset();
+
+	if (!completion.result.ok) {
+		state_ = ConnectionState::Disconnected;
+		const wxString message = FormatSerialFailure(completion.result.failure);
+		AppendStatus(message, true);
+		connectedPort_.clear();
+		SetConnectionStatus("Disconnected");
+		UpdateControls();
+		wxMessageBox(message, "Unable to open port", wxOK | wxICON_ERROR, this);
+		return;
+	}
+
+	state_ = ConnectionState::Connected;
+	serialPort_ = std::move(completion.port);
+	activeConnectionId_ = completion.connectionId;
+	connectedPort_ = wxString(completion.portName);
+	AppendStatus("Connected to " + connectedPort_);
+	SetConnectionStatus("Connected to " + connectedPort_);
+	UpdateControls();
+	input_->SetFocus();
+}
+
 void MainFrame::OnSerialWriteComplete(wxThreadEvent& event) {
 	if (sendThread_.joinable()) sendThread_.join();
 	sendInProgress_ = false;
 	input_->Clear();
-	if (shuttingDown_ || state_ != ConnectionState::Connected) return;
-
 	WriteCompletion completion = event.GetPayload<WriteCompletion>();
+	if (shuttingDown_ || state_ != ConnectionState::Connected ||
+		completion.connectionId != activeConnectionId_) return;
 	if (!completion.result.ok) {
 		const wxString message = FormatSerialFailure(completion.result.failure);
 		AppendStatus(message, true);
 		state_ = ConnectionState::Closing;
-		serialPort_.Close();
+		serialPort_->Close();
+		serialPort_.reset();
+		activeConnectionId_ = 0;
 		state_ = ConnectionState::Disconnected;
 		connectedPort_.clear();
 		SetConnectionStatus("Disconnected - write error");
@@ -416,9 +544,16 @@ void MainFrame::OnSerialWriteComplete(wxThreadEvent& event) {
 
 void MainFrame::OnFrameClose(wxCloseEvent& event) {
 	shuttingDown_ = true;
+	queuedOpen_ = false;
+	queuedPortName_.clear();
+	if (activeOpenCancelled_) activeOpenCancelled_->store(true);
+	for (auto& thread : openThreads_)
+		if (thread.joinable()) CancelSynchronousIo(thread.native_handle());
 	state_ = ConnectionState::Closing;
 	UpdateControls();
-	serialPort_.Close();
+	for (auto& thread : openThreads_)
+		if (thread.joinable()) thread.join();
+	if (serialPort_) serialPort_->Close();
 	if (sendThread_.joinable()) sendThread_.join();
 	sendInProgress_ = false;
 	event.Skip();

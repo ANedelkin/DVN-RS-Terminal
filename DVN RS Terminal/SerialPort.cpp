@@ -136,8 +136,12 @@ std::vector<PortInfo> SerialPort::EnumeratePorts() {
 	return result;
 }
 
-SerialResult SerialPort::Open(const std::wstring& portName) {
+SerialResult SerialPort::Open(const std::wstring& portName,
+	const std::atomic_bool& cancelRequested) {
 	std::lock_guard lock(lifecycleMutex_);
+	if (cancelRequested.load())
+		return SerialResult::Failure(L"Opening " + portName,
+			ERROR_OPERATION_ABORTED);
 	if (handle_ != INVALID_HANDLE_VALUE)
 		return SerialResult::Failure(L"Opening " + portName, ERROR_ALREADY_EXISTS);
 	if (!IsComPortName(portName))
@@ -149,11 +153,21 @@ SerialResult SerialPort::Open(const std::wstring& portName) {
 		0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
 	if (opened == INVALID_HANDLE_VALUE)
 		return SerialResult::Failure(L"Opening " + portName, GetLastError());
+	if (cancelRequested.load()) {
+		CloseHandle(opened);
+		return SerialResult::Failure(L"Opening " + portName,
+			ERROR_OPERATION_ABORTED);
+	}
 
 	SerialResult configured = ConfigurePort(opened, portName);
 	if (!configured.ok) {
 		CloseHandle(opened);
 		return configured;
+	}
+	if (cancelRequested.load()) {
+		CloseHandle(opened);
+		return SerialResult::Failure(L"Opening " + portName,
+			ERROR_OPERATION_ABORTED);
 	}
 
 	handle_ = opened;

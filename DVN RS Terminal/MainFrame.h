@@ -5,7 +5,10 @@
 #include <wx/frame.h>
 #include <wx/string.h>
 
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -26,6 +29,7 @@ public:
 private:
 	enum class ConnectionState {
 		Disconnected,
+		Queued,
 		Opening,
 		Connected,
 		Closing
@@ -39,13 +43,16 @@ private:
 
 	void BuildInterface();
 	void RefreshPorts();
+	void StartOpen(const std::wstring& portName);
 	void UpdateControls();
 	void SetConnectionStatus(const wxString& text);
 	void SendInput();
 	void AddCommandToHistory(const wxString& command);
 	void NavigateCommandHistory(int direction);
-	void QueueSerialData(std::vector<unsigned char> data);
-	void QueueSerialError(SerialFailure failure);
+	void QueueSerialData(std::uint64_t connectionId,
+		std::vector<unsigned char> data);
+	void QueueSerialError(std::uint64_t connectionId,
+		SerialFailure failure);
 	void AppendBytes(Direction direction,
 		const std::vector<unsigned char>& bytes);
 	void AppendStatus(const wxString& text, bool error = false);
@@ -58,8 +65,10 @@ private:
 	void OnInputEnter(wxCommandEvent& event);
 	void OnInputKeyDown(wxKeyEvent& event);
 	void OnPortDropdown(wxCommandEvent& event);
+	void OnPortSelected(wxCommandEvent& event);
 	void OnSerialData(wxThreadEvent& event);
 	void OnSerialError(wxThreadEvent& event);
+	void OnSerialOpenComplete(wxThreadEvent& event);
 	void OnSerialWriteComplete(wxThreadEvent& event);
 	void OnFrameClose(wxCloseEvent& event);
 
@@ -76,10 +85,18 @@ private:
 	bool atLineStart_ = true;
 	bool shuttingDown_ = false;
 	bool sendInProgress_ = false;
+	std::uint64_t nextConnectionId_ = 1;
+	std::uint64_t activeOpenId_ = 0;
+	std::uint64_t cleanupOpenId_ = 0;
+	std::uint64_t activeConnectionId_ = 0;
+	std::shared_ptr<std::atomic_bool> activeOpenCancelled_;
+	bool queuedOpen_ = false;
+	std::wstring queuedPortName_;
 	std::vector<wxString> commandHistory_;
 	std::size_t historyIndex_ = 0;
 	wxString historyDraft_;
 	wxString connectedPort_;
-	SerialPort serialPort_;
+	std::shared_ptr<SerialPort> serialPort_;
+	std::vector<std::thread> openThreads_;
 	std::thread sendThread_;
 };

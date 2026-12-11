@@ -49,7 +49,8 @@ public:
 
 	static std::vector<PortInfo> EnumeratePorts();
 
-	SerialResult Open(const std::wstring& portName);
+	SerialResult Open(const std::wstring& portName,
+		const std::atomic_bool& cancelRequested);
 	void Close();
 	SerialResult WriteAll(std::span<const unsigned char> data);
 	bool IsOpen() const;
