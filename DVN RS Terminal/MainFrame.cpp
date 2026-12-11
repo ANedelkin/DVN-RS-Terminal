@@ -13,6 +13,7 @@
 #include <wx/sizer.h>
 #include <wx/statline.h>
 #include <wx/stattext.h>
+#include <wx/settings.h>
 #include <wx/textctrl.h>
 
 #include <cstdint>
@@ -79,42 +80,45 @@ MainFrame::~MainFrame() {
 }
 
 void MainFrame::BuildInterface() {
-	auto* panel = new wxPanel(this);
-	auto* mainSizer = new wxBoxSizer(wxVERTICAL);
+	auto* rootPanel = new wxPanel(this);
+	auto* outerSizer = new wxBoxSizer(wxVERTICAL);
+	auto* contentPanel = new wxPanel(rootPanel);
+	auto* contentSizer = new wxBoxSizer(wxVERTICAL);
 	auto* connectionSizer = new wxBoxSizer(wxHORIZONTAL);
 	auto* inputSizer = new wxBoxSizer(wxHORIZONTAL);
 
-	connectionSizer->Add(new wxStaticText(panel, wxID_ANY, "Port:"), 0,
-		wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
-	portChoice_ = new wxComboBox(panel, wxID_ANY, wxEmptyString,
+	connectionSizer->Add(new wxStaticText(contentPanel, wxID_ANY, "Port:"), 0,
+		wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(3));
+	portChoice_ = new wxComboBox(contentPanel, wxID_ANY, wxEmptyString,
 		wxDefaultPosition, wxSize(FromDIP(110), -1), 0, nullptr, wxCB_READONLY);
-	connectionSizer->Add(portChoice_, 0, wxRIGHT, FromDIP(8));
-	openButton_ = new wxButton(panel, wxID_ANY, "Open");
-	closeButton_ = new wxButton(panel, wxID_ANY, "Close");
-	connectionSizer->Add(openButton_, 0, wxRIGHT, FromDIP(6));
-	connectionSizer->Add(closeButton_, 0, wxRIGHT, FromDIP(10));
-	connectionSizer->Add(new wxStaticLine(panel, wxID_ANY, wxDefaultPosition,
+	connectionSizer->Add(portChoice_, 0, wxRIGHT, FromDIP(4));
+	openButton_ = new wxButton(contentPanel, wxID_ANY, "Open");
+	closeButton_ = new wxButton(contentPanel, wxID_ANY, "Close");
+	connectionSizer->Add(openButton_, 0, wxRIGHT, FromDIP(3));
+	connectionSizer->Add(closeButton_, 0, wxRIGHT, FromDIP(5));
+	connectionSizer->Add(new wxStaticLine(contentPanel, wxID_ANY, wxDefaultPosition,
 		wxSize(-1, FromDIP(24)), wxLI_VERTICAL), 0,
-		wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
-	connectionStatus_ = new wxStaticText(panel, wxID_ANY, "Disconnected",
+		wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(5));
+	connectionStatus_ = new wxStaticText(contentPanel, wxID_ANY, "Disconnected",
 		wxDefaultPosition, wxSize(FromDIP(260), -1));
 	connectionSizer->Add(connectionStatus_, 0, wxALIGN_CENTER_VERTICAL);
 
-	history_ = new wxTextCtrl(panel, wxID_ANY, wxEmptyString,
+	history_ = new wxTextCtrl(contentPanel, wxID_ANY, wxEmptyString,
 		wxDefaultPosition, wxDefaultSize,
 		wxTE_MULTILINE | wxTE_READONLY | wxTE_RICH);
-	input_ = new wxTextCtrl(panel, wxID_ANY, wxEmptyString,
+	input_ = new wxTextCtrl(contentPanel, wxID_ANY, wxEmptyString,
 		wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
-	sendButton_ = new wxButton(panel, wxID_ANY, "Send");
-	inputSizer->Add(input_, 1, wxRIGHT, FromDIP(8));
+	sendButton_ = new wxButton(contentPanel, wxID_ANY, "Send");
+	inputSizer->Add(input_, 1, wxRIGHT, FromDIP(4));
 	inputSizer->Add(sendButton_, 0);
 
-	mainSizer->Add(connectionSizer, 0, wxEXPAND | wxALL, FromDIP(10));
-	mainSizer->Add(history_, 1, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,
-		FromDIP(10));
-	mainSizer->Add(inputSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,
-		FromDIP(10));
-	panel->SetSizer(mainSizer);
+	contentSizer->Add(connectionSizer, 0, wxEXPAND);
+	contentSizer->Add(history_, 1, wxEXPAND | wxTOP, FromDIP(5));
+	contentSizer->Add(inputSizer, 0, wxEXPAND | wxTOP, FromDIP(5));
+	contentPanel->SetSizer(contentSizer);
+
+	outerSizer->Add(contentPanel, 1, wxEXPAND | wxALL, FromDIP(10));
+	rootPanel->SetSizer(outerSizer);
 
 	openButton_->Bind(wxEVT_BUTTON, &MainFrame::OnOpen, this);
 	closeButton_->Bind(wxEVT_BUTTON, &MainFrame::OnClosePort, this);
@@ -156,16 +160,11 @@ void MainFrame::UpdateControls() {
 	sendButton_->Enable(connected && !sendInProgress_);
 }
 
-void MainFrame::SetConnectionStatus(const wxString& text, bool error) {
+void MainFrame::SetConnectionStatus(const wxString& text) {
 	connectionStatus_->SetLabel(text);
-	if (error)
-		connectionStatus_->SetForegroundColour(ERROR_TEXT);
-	else if (text.StartsWith("Connected"))
-		connectionStatus_->SetForegroundColour(RX_TEXT);
-	else if (text.StartsWith("Opening") || text.StartsWith("Sending"))
-		connectionStatus_->SetForegroundColour(TX_TEXT);
-	else
-		connectionStatus_->SetForegroundColour(STATUS_TEXT);
+	connectionStatus_->SetForegroundColour(text.StartsWith("Connected")
+		? RX_TEXT
+		: wxSystemSettings::GetColour(wxSYS_COLOUR_WINDOWTEXT));
 	connectionStatus_->Refresh();
 }
 
@@ -182,7 +181,7 @@ void MainFrame::SendInput() {
 		if (value > 0x7F) {
 			const wxString message = "Only ASCII characters can be sent.";
 			AppendStatus(message, true);
-			SetConnectionStatus(message, true);
+			SetConnectionStatus(message);
 			wxBell();
 			return;
 		}
@@ -310,7 +309,7 @@ void MainFrame::OnOpen(wxCommandEvent&) {
 		const wxString message = FormatSerialFailure(result.failure);
 		AppendStatus(message, true);
 		connectedPort_.clear();
-		SetConnectionStatus("Disconnected", true);
+		SetConnectionStatus("Disconnected");
 		UpdateControls();
 		wxMessageBox(message, "Unable to open port", wxOK | wxICON_ERROR, this);
 		return;
@@ -383,7 +382,7 @@ void MainFrame::OnSerialError(wxThreadEvent& event) {
 	sendInProgress_ = false;
 	state_ = ConnectionState::Disconnected;
 	connectedPort_.clear();
-	SetConnectionStatus("Disconnected - communication error", true);
+	SetConnectionStatus("Disconnected - communication error");
 	UpdateControls();
 	wxMessageBox(message, "Serial communication error", wxOK | wxICON_ERROR,
 		this);
@@ -403,7 +402,7 @@ void MainFrame::OnSerialWriteComplete(wxThreadEvent& event) {
 		serialPort_.Close();
 		state_ = ConnectionState::Disconnected;
 		connectedPort_.clear();
-		SetConnectionStatus("Disconnected - write error", true);
+		SetConnectionStatus("Disconnected - write error");
 		UpdateControls();
 		wxMessageBox(message, "Serial write error", wxOK | wxICON_ERROR, this);
 		return;
