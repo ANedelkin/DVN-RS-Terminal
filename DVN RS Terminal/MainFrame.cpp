@@ -11,8 +11,8 @@
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
+#include <wx/statline.h>
 #include <wx/stattext.h>
-#include <wx/statusbr.h>
 #include <wx/textctrl.h>
 
 #include <cstdint>
@@ -87,12 +87,18 @@ void MainFrame::BuildInterface() {
 	connectionSizer->Add(new wxStaticText(panel, wxID_ANY, "Port:"), 0,
 		wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(6));
 	portChoice_ = new wxComboBox(panel, wxID_ANY, wxEmptyString,
-		wxDefaultPosition, wxDefaultSize, 0, nullptr, wxCB_READONLY);
-	connectionSizer->Add(portChoice_, 1, wxRIGHT, FromDIP(8));
+		wxDefaultPosition, wxSize(FromDIP(110), -1), 0, nullptr, wxCB_READONLY);
+	connectionSizer->Add(portChoice_, 0, wxRIGHT, FromDIP(8));
 	openButton_ = new wxButton(panel, wxID_ANY, "Open");
 	closeButton_ = new wxButton(panel, wxID_ANY, "Close");
 	connectionSizer->Add(openButton_, 0, wxRIGHT, FromDIP(6));
-	connectionSizer->Add(closeButton_, 0);
+	connectionSizer->Add(closeButton_, 0, wxRIGHT, FromDIP(10));
+	connectionSizer->Add(new wxStaticLine(panel, wxID_ANY, wxDefaultPosition,
+		wxSize(-1, FromDIP(24)), wxLI_VERTICAL), 0,
+		wxALIGN_CENTER_VERTICAL | wxRIGHT, FromDIP(10));
+	connectionStatus_ = new wxStaticText(panel, wxID_ANY, "Disconnected",
+		wxDefaultPosition, wxSize(FromDIP(260), -1));
+	connectionSizer->Add(connectionStatus_, 0, wxALIGN_CENTER_VERTICAL);
 
 	history_ = new wxTextCtrl(panel, wxID_ANY, wxEmptyString,
 		wxDefaultPosition, wxDefaultSize,
@@ -109,9 +115,6 @@ void MainFrame::BuildInterface() {
 	mainSizer->Add(inputSizer, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM,
 		FromDIP(10));
 	panel->SetSizer(mainSizer);
-
-	CreateStatusBar();
-	SetStatusText("Disconnected");
 
 	openButton_->Bind(wxEVT_BUTTON, &MainFrame::OnOpen, this);
 	closeButton_->Bind(wxEVT_BUTTON, &MainFrame::OnClosePort, this);
@@ -139,7 +142,7 @@ void MainFrame::RefreshPorts() {
 	if (selection == wxNOT_FOUND && !ports_.empty()) selection = 0;
 	if (selection != wxNOT_FOUND) portChoice_->SetSelection(selection);
 	if (ports_.empty() && state_ == ConnectionState::Disconnected)
-		SetStatusText("Disconnected — no COM ports found");
+		SetConnectionStatus("Disconnected - no COM ports found");
 }
 
 void MainFrame::UpdateControls() {
@@ -151,6 +154,19 @@ void MainFrame::UpdateControls() {
 	closeButton_->Enable(connected);
 	input_->Enable(connected && !sendInProgress_);
 	sendButton_->Enable(connected && !sendInProgress_);
+}
+
+void MainFrame::SetConnectionStatus(const wxString& text, bool error) {
+	connectionStatus_->SetLabel(text);
+	if (error)
+		connectionStatus_->SetForegroundColour(ERROR_TEXT);
+	else if (text.StartsWith("Connected"))
+		connectionStatus_->SetForegroundColour(RX_TEXT);
+	else if (text.StartsWith("Opening") || text.StartsWith("Sending"))
+		connectionStatus_->SetForegroundColour(TX_TEXT);
+	else
+		connectionStatus_->SetForegroundColour(STATUS_TEXT);
+	connectionStatus_->Refresh();
 }
 
 void MainFrame::SendInput() {
@@ -166,7 +182,7 @@ void MainFrame::SendInput() {
 		if (value > 0x7F) {
 			const wxString message = "Only ASCII characters can be sent.";
 			AppendStatus(message, true);
-			SetStatusText(message);
+			SetConnectionStatus(message, true);
 			wxBell();
 			return;
 		}
@@ -177,7 +193,7 @@ void MainFrame::SendInput() {
 	AddCommandToHistory(inputText);
 	if (sendThread_.joinable()) sendThread_.join();
 	sendInProgress_ = true;
-	SetStatusText("Sending...");
+	SetConnectionStatus("Sending...");
 	UpdateControls();
 	sendThread_ = std::thread([this, bytes = std::move(bytes)]() mutable {
 		SerialResult result = serialPort_.WriteAll(bytes);
@@ -285,7 +301,7 @@ void MainFrame::OnOpen(wxCommandEvent&) {
 
 	const std::wstring portName = ports_[selection].name;
 	state_ = ConnectionState::Opening;
-	SetStatusText("Opening " + wxString(portName) + "...");
+	SetConnectionStatus("Opening " + wxString(portName) + "...");
 	UpdateControls();
 
 	const SerialResult result = serialPort_.Open(portName);
@@ -293,15 +309,17 @@ void MainFrame::OnOpen(wxCommandEvent&) {
 		state_ = ConnectionState::Disconnected;
 		const wxString message = FormatSerialFailure(result.failure);
 		AppendStatus(message, true);
-		SetStatusText("Disconnected");
+		connectedPort_.clear();
+		SetConnectionStatus("Disconnected", true);
 		UpdateControls();
 		wxMessageBox(message, "Unable to open port", wxOK | wxICON_ERROR, this);
 		return;
 	}
 
 	state_ = ConnectionState::Connected;
+	connectedPort_ = wxString(portName);
 	AppendStatus("Connected to " + wxString(portName));
-	SetStatusText("Connected to " + wxString(portName));
+	SetConnectionStatus("Connected to " + connectedPort_);
 	UpdateControls();
 	input_->SetFocus();
 }
@@ -314,8 +332,9 @@ void MainFrame::OnClosePort(wxCommandEvent&) {
 	if (sendThread_.joinable()) sendThread_.join();
 	sendInProgress_ = false;
 	state_ = ConnectionState::Disconnected;
+	connectedPort_.clear();
 	AppendStatus("Disconnected");
-	SetStatusText("Disconnected");
+	SetConnectionStatus("Disconnected");
 	UpdateControls();
 }
 
@@ -363,7 +382,8 @@ void MainFrame::OnSerialError(wxThreadEvent& event) {
 	if (sendThread_.joinable()) sendThread_.join();
 	sendInProgress_ = false;
 	state_ = ConnectionState::Disconnected;
-	SetStatusText("Disconnected after a communication error");
+	connectedPort_.clear();
+	SetConnectionStatus("Disconnected - communication error", true);
 	UpdateControls();
 	wxMessageBox(message, "Serial communication error", wxOK | wxICON_ERROR,
 		this);
@@ -382,7 +402,8 @@ void MainFrame::OnSerialWriteComplete(wxThreadEvent& event) {
 		state_ = ConnectionState::Closing;
 		serialPort_.Close();
 		state_ = ConnectionState::Disconnected;
-		SetStatusText("Disconnected after a write error");
+		connectedPort_.clear();
+		SetConnectionStatus("Disconnected - write error", true);
 		UpdateControls();
 		wxMessageBox(message, "Serial write error", wxOK | wxICON_ERROR, this);
 		return;
@@ -390,7 +411,7 @@ void MainFrame::OnSerialWriteComplete(wxThreadEvent& event) {
 
 	AppendBytes(Direction::Transmit, completion.bytes);
 	input_->SetFocus();
-	SetStatusText("Connected");
+	SetConnectionStatus("Connected to " + connectedPort_);
 	UpdateControls();
 }
 

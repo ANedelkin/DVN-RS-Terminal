@@ -14,6 +14,7 @@ class wxCloseEvent;
 class wxComboBox;
 class wxCommandEvent;
 class wxKeyEvent;
+class wxStaticText;
 class wxTextCtrl;
 class wxThreadEvent;
 
@@ -39,6 +40,7 @@ private:
 	void BuildInterface();
 	void RefreshPorts();
 	void UpdateControls();
+	void SetConnectionStatus(const wxString& text, bool error = false);
 	void SendInput();
 	void AddCommandToHistory(const wxString& command);
 	void NavigateCommandHistory(int direction);
@@ -64,6 +66,7 @@ private:
 	wxComboBox* portChoice_ = nullptr;
 	wxButton* openButton_ = nullptr;
 	wxButton* closeButton_ = nullptr;
+	wxStaticText* connectionStatus_ = nullptr;
 	wxTextCtrl* history_ = nullptr;
 	wxTextCtrl* input_ = nullptr;
 	wxButton* sendButton_ = nullptr;
@@ -76,6 +79,7 @@ private:
 	std::vector<wxString> commandHistory_;
 	std::size_t historyIndex_ = 0;
 	wxString historyDraft_;
+	wxString connectedPort_;
 	SerialPort serialPort_;
 	std::thread sendThread_;
 };
