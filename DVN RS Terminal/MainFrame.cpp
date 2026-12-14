@@ -177,7 +177,7 @@ void MainFrame::UpdateControls() {
 		portChoice_->GetSelection() != wxNOT_FOUND);
 	closeButton_->SetLabel(connected ? "Close" : "Cancel");
 	closeButton_->Enable(queued || opening || connected);
-	input_->Enable(connected && !sendInProgress_);
+	input_->Enable(connected);
 	sendButton_->Enable(connected && !sendInProgress_);
 }
 
@@ -190,7 +190,7 @@ void MainFrame::SetConnectionStatus(const wxString& text) {
 }
 
 void MainFrame::SendInput() {
-	if (state_ != ConnectionState::Connected) return;
+	if (state_ != ConnectionState::Connected || sendInProgress_) return;
 	const wxString inputText = input_->GetValue();
 	if (inputText.empty()) return;
 
@@ -211,10 +211,12 @@ void MainFrame::SendInput() {
 	bytes.push_back(SerialSettings::TransmitTerminator);
 
 	AddCommandToHistory(inputText);
+	input_->Clear();
 	if (sendThread_.joinable()) sendThread_.join();
 	sendInProgress_ = true;
 	SetConnectionStatus("Sending...");
 	UpdateControls();
+	input_->SetFocus();
 	const auto port = serialPort_;
 	const std::uint64_t connectionId = activeConnectionId_;
 	sendThread_ = std::thread([this, port, connectionId,
@@ -517,7 +519,6 @@ void MainFrame::OnSerialOpenComplete(wxThreadEvent& event) {
 void MainFrame::OnSerialWriteComplete(wxThreadEvent& event) {
 	if (sendThread_.joinable()) sendThread_.join();
 	sendInProgress_ = false;
-	input_->Clear();
 	WriteCompletion completion = event.GetPayload<WriteCompletion>();
 	if (shuttingDown_ || state_ != ConnectionState::Connected ||
 		completion.connectionId != activeConnectionId_) return;
@@ -537,9 +538,14 @@ void MainFrame::OnSerialWriteComplete(wxThreadEvent& event) {
 	}
 
 	AppendBytes(Direction::Transmit, completion.bytes);
-	input_->SetFocus();
 	SetConnectionStatus("Connected to " + connectedPort_);
 	UpdateControls();
+	CallAfter([this]() {
+		if (!input_->IsEnabled()) return;
+		input_->SetFocus();
+		input_->Refresh();
+		input_->Update();
+	});
 }
 
 void MainFrame::OnFrameClose(wxCloseEvent& event) {
