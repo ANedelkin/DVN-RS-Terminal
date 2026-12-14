@@ -65,18 +65,24 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="App.cpp" />
-    <ClCompile Include="Events.cpp" />
+    <ClCompile Include="CommandHistory.cpp" />
     <ClCompile Include="MainFrame.cpp" />
     <ClCompile Include="SerialPort.cpp" />
+    <ClCompile Include="SerialSession.cpp" />
+    <ClCompile Include="SerialSessionEvents.cpp" />
     <ClCompile Include="Status.cpp" />
+    <ClCompile Include="TerminalHistoryView.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="Events.h" />
+    <ClInclude Include="CommandHistory.h" />
     <ClInclude Include="MainFrame.h" />
     <ClInclude Include="ProductInfo.h" />
     <ClInclude Include="SerialPort.h" />
+    <ClInclude Include="SerialSession.h" />
+    <ClInclude Include="SerialSessionEvents.h" />
     <ClInclude Include="SerialSettings.h" />
     <ClInclude Include="Status.h" />
+    <ClInclude Include="TerminalHistoryView.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

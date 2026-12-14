@@ -87,15 +87,21 @@ DVN RS Terminal/
   DVN RS Terminal.vcxproj
   DVN RS Terminal.vcxproj.filters
   App.cpp
+  CommandHistory.h
+  CommandHistory.cpp
   MainFrame.h
   MainFrame.cpp
   SerialPort.h
   SerialPort.cpp
+  SerialSession.h
+  SerialSession.cpp
+  SerialSessionEvents.h
+  SerialSessionEvents.cpp
   SerialSettings.h
-  Events.h
-  Events.cpp
   Status.h
   Status.cpp
+  TerminalHistoryView.h
+  TerminalHistoryView.cpp
   ProductInfo.h
   resource.h
   DVN RS Terminal.rc
@@ -106,16 +112,19 @@ Responsibilities:
 
 - `App.cpp`: create and show `MainFrame`, matching the simple `wxApp` startup
   pattern in the programmer.
-- `MainFrame`: construct the controls, bind UI/custom events, own the
-  `SerialPort`, maintain connection-state UI, and append colored history.
+- `MainFrame`: construct the controls, bind UI/session events, and coordinate
+  user actions with the extracted components.
+- `CommandHistory`: own command recall, navigation, draft restoration, and the
+  bounded history size.
+- `TerminalHistoryView`: render colored TX/RX/status/error history and own its
+  copy/clear context-menu behavior.
 - `SerialPort`: enumerate ports, open/configure/close a port, write complete
   messages, stream received byte chunks, and report data/errors via callbacks.
-- a small byte-display formatter, colocated with `MainFrame` initially, renders
-  control and non-ASCII bytes as visible escape tokens without changing the
-  bytes transported by `SerialPort`;
+- `SerialSession`: own the connection state machine, cancellation, stale-event
+  filtering, serial-port lifetime, and open/send worker threads.
 - `SerialSettings.h`: fixed protocol and buffer constants.
-- `Events`: declare/define wx events used to transfer received messages and
-  connection errors safely onto the UI thread.
+- `SerialSessionEvents`: declare/define typed wx events used to transfer
+  session state, sent/received bytes, and errors safely onto the UI thread.
 - `Status`: convert transport error codes and Windows error values into concise
   user-facing messages. Follow the programmer's explicit result/status style
   rather than throwing exceptions across UI boundaries.
@@ -293,7 +302,7 @@ The receiver thread will repeatedly read a small bounded byte buffer:
    `\xHH` rather than treating them as UTF-8;
 5. continue reading until closure, cancellation, or a transport error.
 
-`MainFrame` maintains only presentation state, not protocol state. It starts an
+`TerminalHistoryView` maintains terminal presentation state. It starts an
 `RX` history row when received data follows TX/status output and appends
 subsequent RX chunks to that row. For either direction, an actual CR displays
 its colored `\r` token and then advances the history cursor to a new visual
@@ -301,9 +310,9 @@ line. The line break is formatting only; the token remains visible and no byte
 is discarded. If TX occurs in the middle of an unterminated RX stream, TX
 starts its own row and later RX data starts a new RX row.
 
-The worker must never touch wxWidgets controls. It posts custom wx events with
-owned byte payloads to `MainFrame`; only the frame updates history and control
-state.
+The worker must never touch wxWidgets controls. `SerialSession` receives worker
+completions on the UI thread and posts typed events with owned payloads to
+`MainFrame`; only UI-thread handlers update history and control state.
 
 ### Closing and failures
 

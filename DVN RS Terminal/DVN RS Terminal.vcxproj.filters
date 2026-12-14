@@ -6,17 +6,23 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="App.cpp"><Filter>Source Files</Filter></ClCompile>
-    <ClCompile Include="Events.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="CommandHistory.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="MainFrame.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="SerialPort.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="SerialSession.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="SerialSessionEvents.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClCompile Include="Status.cpp"><Filter>Source Files</Filter></ClCompile>
+    <ClCompile Include="TerminalHistoryView.cpp"><Filter>Source Files</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="Events.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="CommandHistory.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="MainFrame.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="ProductInfo.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="SerialPort.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="SerialSession.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="SerialSessionEvents.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="SerialSettings.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="Status.h"><Filter>Header Files</Filter></ClInclude>
+    <ClInclude Include="TerminalHistoryView.h"><Filter>Header Files</Filter></ClInclude>
   </ItemGroup>
 </Project>
