@@ -23,8 +23,6 @@ namespace {
 
 const wxColour TX_TEXT(24, 76, 130);
 const wxColour RX_TEXT(25, 112, 62);
-const wxColour TX_ESCAPE(123, 44, 191);
-const wxColour RX_ESCAPE(179, 107, 0);
 const wxColour STATUS_TEXT(90, 90, 90);
 const wxColour ERROR_TEXT(180, 35, 35);
 constexpr std::size_t MAX_COMMAND_HISTORY = 100;
@@ -51,20 +49,6 @@ struct SerialErrorEvent {
 	std::uint64_t connectionId = 0;
 	SerialFailure failure;
 };
-
-wxString EscapeByte(unsigned char byte) {
-	switch (byte) {
-	case '\r': return "\\r";
-	case '\n': return "\\n";
-	case '\t': return "\\t";
-	case '\0': return "\\0";
-	default: return wxString::Format("\\x%02X", static_cast<unsigned int>(byte));
-	}
-}
-
-bool IsOrdinaryByte(unsigned char byte) {
-	return byte >= 0x20 && byte <= 0x7E;
-}
 
 } // namespace
 
@@ -273,23 +257,28 @@ void MainFrame::QueueSerialError(std::uint64_t connectionId,
 void MainFrame::AppendBytes(Direction direction,
 	const std::vector<unsigned char>& bytes) {
 	const wxColour normal = direction == Direction::Transmit ? TX_TEXT : RX_TEXT;
-	const wxColour escaped =
-		direction == Direction::Transmit ? TX_ESCAPE : RX_ESCAPE;
+	bool& previousWasCarriageReturn = direction == Direction::Transmit
+		? transmitEndedWithCarriageReturn_
+		: receiveEndedWithCarriageReturn_;
 
 	for (const unsigned char byte : bytes) {
+		// Treat CRLF as one line ending, including when it is split across chunks.
+		if (byte == '\n' && previousWasCarriageReturn) {
+			previousWasCarriageReturn = false;
+			continue;
+		}
+		previousWasCarriageReturn = byte == '\r';
+
 		StartHistoryRow(direction);
-		if (IsOrdinaryByte(byte)) {
-			const char character = static_cast<char>(byte);
-			AppendStyled(wxString::From8BitData(&character, 1), normal);
+		if (byte == '\r' || byte == '\n') {
+			history_->AppendText("\n");
+			atLineStart_ = true;
+			currentDirection_ = Direction::None;
+			continue;
 		}
-		else {
-			AppendStyled(EscapeByte(byte), escaped);
-			if (byte == '\r') {
-				history_->AppendText("\n");
-				atLineStart_ = true;
-				currentDirection_ = Direction::None;
-			}
-		}
+
+		const char character = static_cast<char>(byte);
+		AppendStyled(wxString::From8BitData(&character, 1), normal);
 	}
 	history_->ShowPosition(history_->GetLastPosition());
 }
@@ -509,6 +498,8 @@ void MainFrame::OnSerialOpenComplete(wxThreadEvent& event) {
 	state_ = ConnectionState::Connected;
 	serialPort_ = std::move(completion.port);
 	activeConnectionId_ = completion.connectionId;
+	transmitEndedWithCarriageReturn_ = false;
+	receiveEndedWithCarriageReturn_ = false;
 	connectedPort_ = wxString(completion.portName);
 	AppendStatus("Connected to " + connectedPort_);
 	SetConnectionStatus("Connected to " + connectedPort_);

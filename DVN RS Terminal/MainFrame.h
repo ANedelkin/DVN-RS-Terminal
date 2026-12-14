@@ -83,6 +83,8 @@ private:
 	ConnectionState state_ = ConnectionState::Disconnected;
 	Direction currentDirection_ = Direction::None;
 	bool atLineStart_ = true;
+	bool transmitEndedWithCarriageReturn_ = false;
+	bool receiveEndedWithCarriageReturn_ = false;
 	bool shuttingDown_ = false;
 	bool sendInProgress_ = false;
 	std::uint64_t nextConnectionId_ = 1;
