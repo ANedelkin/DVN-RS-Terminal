@@ -154,7 +154,7 @@ void MainFrame::RefreshPorts() {
 	if (selection == wxNOT_FOUND && !ports_.empty()) selection = 0;
 	if (selection != wxNOT_FOUND) portChoice_->SetSelection(selection);
 	if (ports_.empty() && state_ == ConnectionState::Disconnected)
-		SetConnectionStatus("Disconnected - no COM ports found");
+		SetConnectionStatus("Disconnected");
 }
 
 void MainFrame::UpdateControls() {
@@ -192,7 +192,7 @@ void MainFrame::SendInput() {
 		if (value > 0x7F) {
 			const wxString message = "Only ASCII characters can be sent.";
 			AppendStatus(message, true);
-			SetConnectionStatus(message);
+			SetConnectionStatus("Connected to " + connectedPort_);
 			wxBell();
 			return;
 		}
@@ -354,7 +354,7 @@ void MainFrame::StartOpen(const std::wstring& portName) {
 	state_ = ConnectionState::Opening;
 	activeOpenId_ = connectionId;
 	activeOpenCancelled_ = cancelled;
-	SetConnectionStatus("Opening " + wxString(portName) + "...");
+	SetConnectionStatus("Disconnected");
 	UpdateControls();
 	openThreads_.emplace_back([this, connectionId, portName, port, cancelled]() {
 		SerialResult result = port->Open(portName, *cancelled);
@@ -376,8 +376,7 @@ void MainFrame::OnOpen(wxCommandEvent&) {
 		queuedOpen_ = true;
 		queuedPortName_ = portName;
 		state_ = ConnectionState::Queued;
-		SetConnectionStatus("Waiting for " + wxString(portName) +
-			" to become available...");
+		SetConnectionStatus("Disconnected");
 		UpdateControls();
 		return;
 	}
@@ -458,8 +457,7 @@ void MainFrame::OnPortSelected(wxCommandEvent& event) {
 		if (selection != wxNOT_FOUND &&
 			static_cast<std::size_t>(selection) < ports_.size()) {
 			queuedPortName_ = ports_[selection].name;
-			SetConnectionStatus("Waiting for " + wxString(queuedPortName_) +
-				" to become available...");
+			SetConnectionStatus("Disconnected");
 		}
 	}
 	event.Skip();
@@ -487,7 +485,7 @@ void MainFrame::OnSerialError(wxThreadEvent& event) {
 	activeConnectionId_ = 0;
 	state_ = ConnectionState::Disconnected;
 	connectedPort_.clear();
-	SetConnectionStatus("Disconnected - communication error");
+	SetConnectionStatus("Disconnected");
 	UpdateControls();
 	wxMessageBox(message, "Serial communication error", wxOK | wxICON_ERROR,
 		this);
@@ -552,7 +550,7 @@ void MainFrame::OnSerialWriteComplete(wxThreadEvent& event) {
 		activeConnectionId_ = 0;
 		state_ = ConnectionState::Disconnected;
 		connectedPort_.clear();
-		SetConnectionStatus("Disconnected - write error");
+		SetConnectionStatus("Disconnected");
 		UpdateControls();
 		wxMessageBox(message, "Serial write error", wxOK | wxICON_ERROR, this);
 		return;
