@@ -97,6 +97,8 @@ void MainFrame::BuildInterface() {
 	input_->Bind(wxEVT_KEY_DOWN, &MainFrame::OnInputKeyDown, this);
 	portChoice_->Bind(wxEVT_COMBOBOX_DROPDOWN,
 		&MainFrame::OnPortDropdown, this);
+	portChoice_->Bind(wxEVT_KEY_DOWN, &MainFrame::OnPortKeyDown, this);
+	portChoice_->Bind(wxEVT_MOUSEWHEEL, &MainFrame::OnPortMouseWheel, this);
 	portChoice_->Bind(wxEVT_COMBOBOX, &MainFrame::OnPortSelected, this);
 }
 
@@ -119,6 +121,15 @@ void MainFrame::RefreshPorts() {
 	}
 	if (selection == wxNOT_FOUND && !portNames_.empty()) selection = 0;
 	if (selection != wxNOT_FOUND) portChoice_->SetSelection(selection);
+}
+
+void MainFrame::RefreshPortsBeforeInteraction() {
+	const SerialSessionState state = session_->GetState();
+	if (state != SerialSessionState::Disconnected &&
+		state != SerialSessionState::Queued) return;
+
+	RefreshPorts();
+	UpdateControls();
 }
 
 void MainFrame::UpdateControls() {
@@ -217,12 +228,20 @@ void MainFrame::OnInputKeyDown(wxKeyEvent& event) {
 }
 
 void MainFrame::OnPortDropdown(wxCommandEvent& event) {
-	const SerialSessionState state = session_->GetState();
-	if (state == SerialSessionState::Disconnected ||
-		state == SerialSessionState::Queued) {
-		RefreshPorts();
-		UpdateControls();
-	}
+	RefreshPortsBeforeInteraction();
+	event.Skip();
+}
+
+void MainFrame::OnPortKeyDown(wxKeyEvent& event) {
+	// Read-only combo boxes can change selection without opening their popup,
+	// including through arrows, paging keys, Home/End, and type-to-select.
+	RefreshPortsBeforeInteraction();
+	event.Skip();
+}
+
+void MainFrame::OnPortMouseWheel(wxMouseEvent& event) {
+	// On Windows the wheel can step through a closed combo box directly.
+	RefreshPortsBeforeInteraction();
 	event.Skip();
 }
 

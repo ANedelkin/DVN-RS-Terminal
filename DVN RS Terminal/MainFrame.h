@@ -16,6 +16,7 @@ class wxCloseEvent;
 class wxComboBox;
 class wxCommandEvent;
 class wxKeyEvent;
+class wxMouseEvent;
 class wxStaticText;
 class wxTextCtrl;
 class wxThreadEvent;
@@ -28,6 +29,7 @@ public:
 private:
 	void BuildInterface();
 	void RefreshPorts();
+	void RefreshPortsBeforeInteraction();
 	void UpdateControls();
 	void SetConnectionStatus(const wxString& text);
 	void SendInput();
@@ -38,6 +40,8 @@ private:
 	void OnInputEnter(wxCommandEvent& event);
 	void OnInputKeyDown(wxKeyEvent& event);
 	void OnPortDropdown(wxCommandEvent& event);
+	void OnPortKeyDown(wxKeyEvent& event);
+	void OnPortMouseWheel(wxMouseEvent& event);
 	void OnPortSelected(wxCommandEvent& event);
 	void OnSessionStateChanged(wxThreadEvent& event);
 	void OnSessionDataReceived(wxThreadEvent& event);

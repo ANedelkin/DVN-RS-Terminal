@@ -1,6 +1,7 @@
 #include "TerminalHistoryView.h"
 
 #include <wx/clipbrd.h>
+#include <wx/cursor.h>
 #include <wx/dataobj.h>
 #include <wx/font.h>
 #include <wx/menu.h>
@@ -12,9 +13,12 @@ const wxColour TX_TEXT(0, 82, 170);
 const wxColour RX_TEXT(0, 125, 70);
 const wxColour STATUS_TEXT(112, 55, 155);
 const wxColour ERROR_TEXT(195, 25, 40);
-const int ID_COPY_SELECTED = wxWindow::NewControlId();
-const int ID_COPY_ALL = wxWindow::NewControlId();
-const int ID_CLEAR = wxWindow::NewControlId();
+
+enum {
+	ID_COPY_SELECTED = wxID_HIGHEST + 1,
+	ID_COPY_ALL,
+	ID_CLEAR
+};
 
 } // namespace
 
@@ -164,6 +168,12 @@ void TerminalHistoryView::OnContextMenu(wxContextMenuEvent&) {
 	menu.AppendSeparator();
 	menu.Append(ID_CLEAR, "Clear history...");
 	menu.Enable(ID_CLEAR, !IsEmpty());
+
+	// Set the cursor after Windows enters its native menu loop.
+	menu.Bind(wxEVT_MENU_OPEN, [](wxMenuEvent& event) {
+		wxSetCursor(wxCursor(wxCURSOR_ARROW));
+		event.Skip();
+	});
 	PopupMenu(&menu);
 }
 
