@@ -6,9 +6,12 @@
 #include "Status.h"
 
 #include <wx/button.h>
+#include <wx/clipbrd.h>
 #include <wx/combobox.h>
+#include <wx/dataobj.h>
 #include <wx/event.h>
 #include <wx/font.h>
+#include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
@@ -27,6 +30,9 @@ const wxColour RX_TEXT(0, 125, 70);
 const wxColour STATUS_TEXT(112, 55, 155);
 const wxColour ERROR_TEXT(195, 25, 40);
 constexpr std::size_t MAX_COMMAND_HISTORY = 100;
+const int ID_HISTORY_COPY_SELECTED = wxWindow::NewControlId();
+const int ID_HISTORY_COPY_ALL = wxWindow::NewControlId();
+const int ID_HISTORY_CLEAR = wxWindow::NewControlId();
 
 struct WriteCompletion {
 	std::uint64_t connectionId = 0;
@@ -108,6 +114,11 @@ void MainFrame::BuildInterface() {
 	history_ = new wxTextCtrl(contentPanel, wxID_ANY, wxEmptyString,
 		wxDefaultPosition, wxDefaultSize,
 		wxTE_MULTILINE | wxTE_READONLY | wxTE_RICH);
+	historyMenu_ = std::make_unique<wxMenu>();
+	historyMenu_->Append(ID_HISTORY_COPY_SELECTED, "Copy selected");
+	historyMenu_->Append(ID_HISTORY_COPY_ALL, "Copy all");
+	historyMenu_->AppendSeparator();
+	historyMenu_->Append(ID_HISTORY_CLEAR, "Clear history...");
 	input_ = new wxTextCtrl(contentPanel, wxID_ANY, wxEmptyString,
 		wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
 	wxFont terminalFont = history_->GetFont();
@@ -132,6 +143,14 @@ void MainFrame::BuildInterface() {
 	sendButton_->Bind(wxEVT_BUTTON, &MainFrame::OnSend, this);
 	input_->Bind(wxEVT_TEXT_ENTER, &MainFrame::OnInputEnter, this);
 	input_->Bind(wxEVT_KEY_DOWN, &MainFrame::OnInputKeyDown, this);
+	history_->Bind(wxEVT_KEY_DOWN, &MainFrame::OnHistoryKeyDown, this);
+	history_->Bind(wxEVT_CONTEXT_MENU, &MainFrame::OnHistoryContextMenu, this);
+	historyMenu_->Bind(wxEVT_MENU, &MainFrame::OnHistoryCopySelected, this,
+		ID_HISTORY_COPY_SELECTED);
+	historyMenu_->Bind(wxEVT_MENU, &MainFrame::OnHistoryCopyAll, this,
+		ID_HISTORY_COPY_ALL);
+	historyMenu_->Bind(wxEVT_MENU, &MainFrame::OnHistoryClear, this,
+		ID_HISTORY_CLEAR);
 	portChoice_->Bind(wxEVT_COMBOBOX_DROPDOWN,
 		&MainFrame::OnPortDropdown, this);
 	portChoice_->Bind(wxEVT_COMBOBOX, &MainFrame::OnPortSelected, this);
@@ -440,6 +459,54 @@ void MainFrame::OnInputKeyDown(wxKeyEvent& event) {
 		return;
 	}
 	event.Skip();
+}
+
+void MainFrame::OnHistoryKeyDown(wxKeyEvent& event) {
+	// Selecting the entire terminal log currently destabilizes the application.
+	// Keep Ctrl+A disabled until selection handling is fixed separately.
+	if (event.ControlDown() && event.GetKeyCode() == 'A') return;
+	event.Skip();
+}
+
+void MainFrame::OnHistoryContextMenu(wxContextMenuEvent& event) {
+	long selectionStart = 0;
+	long selectionEnd = 0;
+	history_->GetSelection(&selectionStart, &selectionEnd);
+
+	historyMenu_->Enable(ID_HISTORY_COPY_SELECTED,
+		selectionStart != selectionEnd);
+	historyMenu_->Enable(ID_HISTORY_COPY_ALL, !history_->IsEmpty());
+	historyMenu_->Enable(ID_HISTORY_CLEAR, !history_->IsEmpty());
+
+	// Make the frame the native popup owner. A text-control owner makes Windows
+	// keep the I-beam cursor over menu items and can leave stale menu state.
+	wxPoint position = event.GetPosition();
+	if (position == wxDefaultPosition)
+		position = history_->ClientToScreen(wxPoint(FromDIP(8), FromDIP(8)));
+	PopupMenu(historyMenu_.get(), ScreenToClient(position));
+}
+
+void MainFrame::OnHistoryCopySelected(wxCommandEvent&) {
+	history_->Copy();
+}
+
+void MainFrame::OnHistoryCopyAll(wxCommandEvent&) {
+	if (history_->IsEmpty() || !wxTheClipboard->Open()) return;
+	wxTheClipboard->SetData(new wxTextDataObject(history_->GetValue()));
+	wxTheClipboard->Close();
+}
+
+void MainFrame::OnHistoryClear(wxCommandEvent&) {
+	const int answer = wxMessageBox(
+		"Clear all terminal history? This cannot be undone.",
+		"Clear history", wxYES_NO | wxNO_DEFAULT | wxICON_WARNING, this);
+	if (answer != wxYES) return;
+
+	history_->Clear();
+	currentHistoryType_ = HistoryType::None;
+	atLineStart_ = true;
+	transmitEndedWithCarriageReturn_ = false;
+	receiveEndedWithCarriageReturn_ = false;
 }
 
 void MainFrame::OnPortDropdown(wxCommandEvent& event) {
