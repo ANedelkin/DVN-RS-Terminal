@@ -158,7 +158,6 @@ void MainFrame::SendInput() {
 	if (session_->GetState() != SerialSessionState::Connected ||
 		session_->IsSendInProgress()) return;
 	const wxString inputText = input_->GetValue();
-	if (inputText.empty()) return;
 
 	std::vector<unsigned char> bytes;
 	bytes.reserve(inputText.size() + 1);
@@ -175,7 +174,7 @@ void MainFrame::SendInput() {
 	}
 	bytes.push_back(SerialSettings::TransmitTerminator);
 
-	commandHistory_.Add(inputText);
+	if (!inputText.empty()) commandHistory_.Add(inputText);
 	input_->Clear();
 	session_->Send(std::move(bytes));
 	UpdateControls();
