@@ -35,10 +35,12 @@ private:
 		Closing
 	};
 
-	enum class Direction {
+	enum class HistoryType {
 		None,
 		Transmit,
-		Receive
+		Receive,
+		Status,
+		Error
 	};
 
 	void BuildInterface();
@@ -53,11 +55,12 @@ private:
 		std::vector<unsigned char> data);
 	void QueueSerialError(std::uint64_t connectionId,
 		SerialFailure failure);
-	void AppendBytes(Direction direction,
+	void AppendBytes(HistoryType type,
 		const std::vector<unsigned char>& bytes);
 	void AppendStatus(const wxString& text, bool error = false);
-	void StartHistoryRow(Direction direction);
-	void AppendStyled(const wxString& text, const wxColour& colour);
+	void StartHistoryRow(HistoryType type);
+	void AppendStyled(const wxString& text, const wxColour& colour,
+		bool bold = false);
 
 	void OnOpen(wxCommandEvent& event);
 	void OnClosePort(wxCommandEvent& event);
@@ -81,7 +84,7 @@ private:
 	wxButton* sendButton_ = nullptr;
 	std::vector<PortInfo> ports_;
 	ConnectionState state_ = ConnectionState::Disconnected;
-	Direction currentDirection_ = Direction::None;
+	HistoryType currentHistoryType_ = HistoryType::None;
 	bool atLineStart_ = true;
 	bool transmitEndedWithCarriageReturn_ = false;
 	bool receiveEndedWithCarriageReturn_ = false;

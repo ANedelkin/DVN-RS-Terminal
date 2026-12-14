@@ -8,6 +8,7 @@
 #include <wx/button.h>
 #include <wx/combobox.h>
 #include <wx/event.h>
+#include <wx/font.h>
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
@@ -21,10 +22,10 @@
 
 namespace {
 
-const wxColour TX_TEXT(24, 76, 130);
-const wxColour RX_TEXT(25, 112, 62);
-const wxColour STATUS_TEXT(90, 90, 90);
-const wxColour ERROR_TEXT(180, 35, 35);
+const wxColour TX_TEXT(0, 82, 170);
+const wxColour RX_TEXT(0, 125, 70);
+const wxColour STATUS_TEXT(112, 55, 155);
+const wxColour ERROR_TEXT(195, 25, 40);
 constexpr std::size_t MAX_COMMAND_HISTORY = 100;
 
 struct WriteCompletion {
@@ -109,6 +110,11 @@ void MainFrame::BuildInterface() {
 		wxTE_MULTILINE | wxTE_READONLY | wxTE_RICH);
 	input_ = new wxTextCtrl(contentPanel, wxID_ANY, wxEmptyString,
 		wxDefaultPosition, wxDefaultSize, wxTE_PROCESS_ENTER);
+	wxFont terminalFont = history_->GetFont();
+	terminalFont.SetFamily(wxFONTFAMILY_TELETYPE);
+	terminalFont.SetPointSize(terminalFont.GetPointSize() + 1);
+	history_->SetFont(terminalFont);
+	input_->SetFont(terminalFont);
 	sendButton_ = new wxButton(contentPanel, wxID_ANY, "Send");
 	inputSizer->Add(input_, 1, wxRIGHT, FromDIP(4));
 	inputSizer->Add(sendButton_, 0);
@@ -254,10 +260,10 @@ void MainFrame::QueueSerialError(std::uint64_t connectionId,
 	wxQueueEvent(this, event);
 }
 
-void MainFrame::AppendBytes(Direction direction,
+void MainFrame::AppendBytes(HistoryType type,
 	const std::vector<unsigned char>& bytes) {
-	const wxColour normal = direction == Direction::Transmit ? TX_TEXT : RX_TEXT;
-	bool& previousWasCarriageReturn = direction == Direction::Transmit
+	const wxColour normal = type == HistoryType::Transmit ? TX_TEXT : RX_TEXT;
+	bool& previousWasCarriageReturn = type == HistoryType::Transmit
 		? transmitEndedWithCarriageReturn_
 		: receiveEndedWithCarriageReturn_;
 
@@ -269,11 +275,10 @@ void MainFrame::AppendBytes(Direction direction,
 		}
 		previousWasCarriageReturn = byte == '\r';
 
-		StartHistoryRow(direction);
+		StartHistoryRow(type);
 		if (byte == '\r' || byte == '\n') {
 			history_->AppendText("\n");
 			atLineStart_ = true;
-			currentDirection_ = Direction::None;
 			continue;
 		}
 
@@ -284,30 +289,55 @@ void MainFrame::AppendBytes(Direction direction,
 }
 
 void MainFrame::AppendStatus(const wxString& text, bool error) {
-	if (!atLineStart_) history_->AppendText("\n");
-	AppendStyled(error ? "ERROR " : "STATUS ", error ? ERROR_TEXT : STATUS_TEXT);
+	StartHistoryRow(error ? HistoryType::Error : HistoryType::Status);
 	AppendStyled(text, error ? ERROR_TEXT : STATUS_TEXT);
 	history_->AppendText("\n");
 	atLineStart_ = true;
-	currentDirection_ = Direction::None;
 	history_->ShowPosition(history_->GetLastPosition());
 }
 
-void MainFrame::StartHistoryRow(Direction direction) {
-	if (!atLineStart_ && currentDirection_ != direction) {
+void MainFrame::StartHistoryRow(HistoryType type) {
+	if (!atLineStart_ && currentHistoryType_ != type) {
 		history_->AppendText("\n");
 		atLineStart_ = true;
 	}
 	if (!atLineStart_) return;
 
-	const bool transmit = direction == Direction::Transmit;
-	AppendStyled(transmit ? "TX " : "RX ", transmit ? TX_TEXT : RX_TEXT);
+	wxString prefix;
+	wxColour colour;
+	switch (type) {
+	case HistoryType::Transmit:
+		prefix = "TX: ";
+		colour = TX_TEXT;
+		break;
+	case HistoryType::Receive:
+		prefix = "RX: ";
+		colour = RX_TEXT;
+		break;
+	case HistoryType::Status:
+		prefix = "STATUS: ";
+		colour = STATUS_TEXT;
+		break;
+	case HistoryType::Error:
+		prefix = "ERROR: ";
+		colour = ERROR_TEXT;
+		break;
+	default:
+		return;
+	}
+
+	const bool showLabel = currentHistoryType_ != type;
+	AppendStyled(showLabel ? prefix : wxString(' ', prefix.length()), colour,
+		showLabel);
 	atLineStart_ = false;
-	currentDirection_ = direction;
+	currentHistoryType_ = type;
 }
 
-void MainFrame::AppendStyled(const wxString& text, const wxColour& colour) {
-	history_->SetDefaultStyle(wxTextAttr(colour));
+void MainFrame::AppendStyled(const wxString& text, const wxColour& colour,
+	bool bold) {
+	wxFont font = history_->GetFont();
+	font.SetWeight(bold ? wxFONTWEIGHT_BOLD : wxFONTWEIGHT_NORMAL);
+	history_->SetDefaultStyle(wxTextAttr(colour, wxNullColour, font));
 	history_->AppendText(text);
 }
 
@@ -439,7 +469,7 @@ void MainFrame::OnSerialData(wxThreadEvent& event) {
 	SerialDataEvent data = event.GetPayload<SerialDataEvent>();
 	if (state_ != ConnectionState::Connected ||
 		data.connectionId != activeConnectionId_) return;
-	AppendBytes(Direction::Receive, data.data);
+	AppendBytes(HistoryType::Receive, data.data);
 }
 
 void MainFrame::OnSerialError(wxThreadEvent& event) {
@@ -528,7 +558,7 @@ void MainFrame::OnSerialWriteComplete(wxThreadEvent& event) {
 		return;
 	}
 
-	AppendBytes(Direction::Transmit, completion.bytes);
+	AppendBytes(HistoryType::Transmit, completion.bytes);
 	SetConnectionStatus("Connected to " + connectedPort_);
 	UpdateControls();
 	CallAfter([this]() {
