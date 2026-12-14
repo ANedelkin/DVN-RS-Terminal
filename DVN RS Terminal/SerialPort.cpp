@@ -79,6 +79,14 @@ SerialResult ConfigurePort(HANDLE handle, const std::wstring& portName) {
 	if (!SetupComm(handle, 4096, 4096))
 		return SerialResult::Failure(L"Allocating buffers for " + portName,
 			GetLastError());
+	COMMTIMEOUTS timeouts{};
+	timeouts.ReadIntervalTimeout =
+		SerialSettings::ReadIntervalTimeoutMilliseconds;
+	timeouts.ReadTotalTimeoutConstant =
+		SerialSettings::ReadTotalTimeoutMilliseconds;
+	if (!SetCommTimeouts(handle, &timeouts))
+		return SerialResult::Failure(L"Configuring timeouts for " + portName,
+			GetLastError());
 	if (!PurgeComm(handle, PURGE_RXCLEAR | PURGE_TXCLEAR))
 		return SerialResult::Failure(L"Clearing buffers for " + portName,
 			GetLastError());
