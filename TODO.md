@@ -2,7 +2,7 @@
 
 ## Before publishing
 
-- [ ] Add a Windows resource file with executable metadata:
+- [x] Add a Windows resource file with executable metadata:
   - product name and description;
   - version number;
   - publisher/company name;
