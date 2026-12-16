@@ -57,7 +57,7 @@ Centralize the following constants in `SerialSettings.h`:
 - transmit terminator: `CR` (`0x0D`);
 - receive terminator: `CR` (`0x0D`);
 - embedded `LF` (`0x0A`) is retained as part of multi-line responses and shown
-  using the same visible escape notation as other control bytes.
+  as a visual line break.
 
 The UI will not expose these values as editable settings in the first version.
 
@@ -165,26 +165,15 @@ History presentation:
 - received entries use a different color, for example dark green, and an `RX`
   prefix;
 - status/errors use a neutral or red color and a `STATUS`/`ERROR` prefix;
-- special bytes use programming-style escape tokens: `CR` as `\r`, `LF` as
-  `\n`, tab as `\t`, NUL as `\0`, and remaining non-printable or non-ASCII byte
-  values as uppercase `\xHH`;
-- a literal backslash is displayed once as `\`; it is not escaped or given
-  special-token coloring and instead keeps the ordinary text style for its
-  direction;
-- escape tokens are appended as separately styled rich-text spans: transmitted
-  tokens use a clear purple such as `#7B2CBF`, while received tokens use a
-  readable amber/gold such as `#B36B00` rather than low-contrast bright yellow;
-- normal transmitted text remains blue and normal received text remains green,
-  so both the direction and the special-byte status remain visible;
-- after displaying the colored `\r` token for any transmitted or received CR
-  byte, insert a visual line break so the following history content starts on a
-  new line;
+- `CR` and `LF` bytes create visual line breaks and are not displayed as escape
+  tokens;
+- `CRLF` is treated as one line ending, including when its two bytes arrive in
+  separate receive chunks;
+- transmitted text remains blue and received text remains green;
 - append-only updates automatically scroll to the latest entry.
 
-This output syntax intentionally leaves a clean path for a future input escape
-parser. In the first version, typed backslashes remain literal input and the
-terminal still appends one automatic `CR`; interpreting typed escape sequences
-is out of scope until that input feature is explicitly added.
+Typed backslashes remain literal input and the terminal still appends one
+automatic `CR`; interpreting typed escape sequences is out of scope.
 
 Initial control states:
 
@@ -296,19 +285,18 @@ The receiver thread will repeatedly read a small bounded byte buffer:
 1. copy every successfully read byte into an owned event payload;
 2. post the chunk to the UI immediately without waiting for `CR`, `LF`, a
    complete response, or a quiet interval;
-3. retain `CR` and `LF` in the payload so the history formatter can show them
-   as `\r` and `\n`;
-4. preserve every received byte and render non-printable/non-ASCII values as
-   `\xHH` rather than treating them as UTF-8;
+3. retain `CR` and `LF` in the payload so the history formatter can apply the
+   correct visual line breaks;
+4. preserve every other received byte for display;
 5. continue reading until closure, cancellation, or a transport error.
 
 `TerminalHistoryView` maintains terminal presentation state. It starts an
 `RX` history row when received data follows TX/status output and appends
-subsequent RX chunks to that row. For either direction, an actual CR displays
-its colored `\r` token and then advances the history cursor to a new visual
-line. The line break is formatting only; the token remains visible and no byte
-is discarded. If TX occurs in the middle of an unterminated RX stream, TX
-starts its own row and later RX data starts a new RX row.
+subsequent RX chunks to that row. For either direction, CR or LF advances the
+history cursor to a new visual line without displaying an escape token. A CRLF
+pair produces one line break even when split across receive chunks. If TX
+occurs in the middle of an unterminated RX stream, TX starts its own row and
+later RX data starts a new RX row.
 
 The worker must never touch wxWidgets controls. `SerialSession` receives worker
 completions on the UI thread and posts typed events with owned payloads to
@@ -387,16 +375,15 @@ the history and status bar, using a dialog only when the connection is lost.
 - Implement enumeration and natural sorting.
 - Implement RAII handle ownership, open/configure, full writes, streaming reads,
   cancellation, and close.
-- Unit-test pure helpers such as COM-name sorting, strict ASCII conversion, and
-  byte-to-escape formatting independently from physical hardware where
-  practical.
+- Keep pure helpers such as COM-name sorting and strict ASCII conversion small
+  enough to verify manually without physical hardware.
 
 ### Phase 3 — terminal UI
 
 - Create the connection row, history area, input row, and status bar.
 - Bind Open/Close/Send/Enter actions.
-- Add direction colors, separately colored escape tokens, and automatic
-  scrolling to history output.
+- Add direction colors, CR/LF line handling, and automatic scrolling to history
+  output.
 - Add centralized connection-state UI updates.
 
 ### Phase 4 — thread/event integration
@@ -428,9 +415,8 @@ Use a paired virtual COM-port tool, if available, to verify:
 
 - transmitted data is exactly `message + 0x0D`, never implicit `LF`;
 - partial reads are displayed promptly and in byte order;
-- `line 1 LF line 2 CR` is displayed as `line 1\nline 2\r`, with `\n` and `\r`
-  in the received-token amber/gold color and the cursor on the following visual
-  line after `\r`;
+- `line 1 LF line 2 CR` is displayed on two visual lines, with the cursor on a
+  new line after the final `CR` and no visible escape tokens;
 - multiple `CR`-terminated messages in one read show every byte and create the
   correct visual row breaks;
 - unterminated received data remains visible, does not freeze the UI, and does
@@ -440,12 +426,11 @@ Use a paired virtual COM-port tool, if available, to verify:
 ### With the ExD1100-1700
 
 1. Select the adapter's COM port and open it.
-2. Send `ping`; verify TX shows `ping\r` and RX shows `pong\r`, each `\r` uses
-   its direction-specific special-byte color, and each advances to a new visual
-   line.
-3. Send `id`; verify the response is `1117-1D3\r`.
-4. Exercise a command with a multi-line response and verify embedded LF is
-   shown as a colored `\n` token.
+2. Send `ping`; verify TX shows `ping` and RX shows `pong`, each followed by a
+   visual line break with no visible terminator token.
+3. Send `id`; verify the response is `1117-1D3` followed by a line break.
+4. Exercise a command with a multi-line response and verify embedded LF creates
+   the expected visual line break.
 5. Verify commands remain case-sensitive and no local character conversion
    changes their bytes.
 6. Close and reopen the connection repeatedly.
@@ -456,7 +441,7 @@ Use a paired virtual COM-port tool, if available, to verify:
 The first implementation is complete when all four Visual Studio
 configurations build, the UI provides every requested control, ordinary Windows
 COM ports can be selected and opened, TX/RX history is distinctly colored,
-special-byte escape tokens have direction-specific colors, Enter and Send
-transmit strict ASCII plus one `CR`, receiving never gates sending, incoming
-bytes are displayed without waiting for a terminator, and the `ping`/`id`
-hardware tests produce the responses documented in `TERMINAL_SETTINGS.md`.
+CR/LF line endings are rendered as visual line breaks, Enter and Send transmit
+strict ASCII plus one `CR`, receiving never gates sending, incoming bytes are
+displayed without waiting for a terminator, and the `ping`/`id` hardware tests
+produce the responses documented in `TERMINAL_SETTINGS.md`.

@@ -59,6 +59,6 @@ private:
 	std::wstring queuedPortName_;
 	std::wstring connectedPort_;
 	std::shared_ptr<SerialPort> serialPort_;
-	std::vector<std::thread> openThreads_;
+	std::thread openThread_;
 	std::thread sendThread_;
 };

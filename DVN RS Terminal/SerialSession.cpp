@@ -76,8 +76,8 @@ void SerialSession::CancelOrClose() {
 	}
 	if (state_ == SerialSessionState::Opening) {
 		activeOpenCancelled_->store(true);
-		if (!openThreads_.empty() && openThreads_.back().joinable())
-			CancelSynchronousIo(openThreads_.back().native_handle());
+		if (openThread_.joinable())
+			CancelSynchronousIo(openThread_.native_handle());
 		cleanupOpenId_ = activeOpenId_;
 		activeOpenId_ = 0;
 		activeOpenCancelled_.reset();
@@ -119,12 +119,10 @@ void SerialSession::Shutdown() {
 	queuedOpen_ = false;
 	queuedPortName_.clear();
 	if (activeOpenCancelled_) activeOpenCancelled_->store(true);
-	for (auto& thread : openThreads_)
-		if (thread.joinable()) CancelSynchronousIo(thread.native_handle());
+	if (openThread_.joinable()) CancelSynchronousIo(openThread_.native_handle());
 	state_ = SerialSessionState::Closing;
 	if (serialPort_) serialPort_->Close();
-	for (auto& thread : openThreads_)
-		if (thread.joinable()) thread.join();
+	if (openThread_.joinable()) openThread_.join();
 	if (sendThread_.joinable()) sendThread_.join();
 	serialPort_.reset();
 	sendInProgress_ = false;
@@ -157,7 +155,7 @@ void SerialSession::StartOpen(std::wstring portName) {
 	activeOpenId_ = connectionId;
 	activeOpenCancelled_ = cancelled;
 	PostStateChanged();
-	openThreads_.emplace_back([this, connectionId, portName = std::move(portName),
+	openThread_ = std::thread([this, connectionId, portName = std::move(portName),
 		port, cancelled]() mutable {
 		SerialResult result = port->Open(portName, *cancelled);
 		if (result.ok && cancelled->load()) port->Close();
@@ -210,6 +208,7 @@ void SerialSession::FinishDisconnect() {
 
 void SerialSession::OnOpenComplete(wxThreadEvent& event) {
 	OpenCompletion completion = event.GetPayload<OpenCompletion>();
+	if (openThread_.joinable()) openThread_.join();
 	if (shuttingDown_) return;
 	if (completion.connectionId == cleanupOpenId_) {
 		cleanupOpenId_ = 0;
