@@ -1,4 +1,5 @@
-#pragma once
+#ifndef DVN_RS_TERMINAL_PRODUCT_INFO_H
+#define DVN_RS_TERMINAL_PRODUCT_INFO_H
 
 #define PRODUCT_NAME "DVN RS Terminal"
 #define PRODUCT_VERSION "0.1.0"
@@ -6,4 +7,7 @@
 #define PRODUCT_DESCRIPTION "Serial terminal for ExD1100-1700 devices"
 #define PRODUCT_PUBLISHER "DVN Ltd."
 #define PRODUCT_EXE_NAME "DVN RS Terminal.exe"
+#define PRODUCT_APP_ID "{{4071BD52-1BDD-47F1-9CF7-52D89D2B2FBD}"
 #define PRODUCT_COPYRIGHT "Copyright (C) 2026 DVN Ltd."
+
+#endif

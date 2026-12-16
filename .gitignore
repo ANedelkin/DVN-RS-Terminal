@@ -2,6 +2,7 @@
 Debug/
 Release/
 x64/
+InstallerOutput/
 *.VC.db
 *.VC.VC.opendb
 *.user
