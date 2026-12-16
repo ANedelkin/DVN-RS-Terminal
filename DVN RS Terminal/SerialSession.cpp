@@ -71,7 +71,7 @@ void SerialSession::CancelOrClose() {
 		queuedOpen_ = false;
 		queuedPortName_.clear();
 		state_ = SerialSessionState::Disconnected;
-		PostStateChanged(L"Queued connection attempt cancelled");
+		PostStateChanged(L"Connection attempt cancelled");
 		return;
 	}
 	if (state_ == SerialSessionState::Opening) {

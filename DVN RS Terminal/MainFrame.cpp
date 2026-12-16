@@ -154,6 +154,9 @@ void MainFrame::UpdateControls() {
 			? wxString("Sending...")
 			: "Connected to " + wxString(session_->ConnectedPort()));
 	}
+	else if (opening || queued) {
+		SetConnectionStatus("Opening port...");
+	}
 	else {
 		SetConnectionStatus("Disconnected");
 	}
