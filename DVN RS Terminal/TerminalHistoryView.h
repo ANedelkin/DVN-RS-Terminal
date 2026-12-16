@@ -31,6 +31,7 @@ private:
 	void StartRow(RowType type);
 	void AppendStyled(const wxString& text, const wxColour& colour,
 		bool bold = false);
+	void CopyAll();
 	void ResetFormattingState();
 
 	void OnKeyDown(wxKeyEvent& event);

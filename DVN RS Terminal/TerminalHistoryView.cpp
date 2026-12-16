@@ -149,6 +149,12 @@ void TerminalHistoryView::ResetFormattingState() {
 }
 
 void TerminalHistoryView::OnKeyDown(wxKeyEvent& event) {
+	if (event.ControlDown() && event.ShiftDown() && !event.AltDown() &&
+		event.GetKeyCode() == 'C') {
+		CopyAll();
+		return;
+	}
+
 	// Selecting the entire terminal log currently destabilizes the application.
 	// Keep Ctrl+A disabled until selection handling is fixed separately.
 	if (event.ControlDown() && event.GetKeyCode() == 'A') return;
@@ -161,9 +167,9 @@ void TerminalHistoryView::OnContextMenu(wxContextMenuEvent&) {
 	GetSelection(&selectionStart, &selectionEnd);
 
 	wxMenu menu;
-	menu.Append(ID_COPY_SELECTED, "Copy selected");
+	menu.Append(ID_COPY_SELECTED, "Copy selected\tCtrl+C");
 	menu.Enable(ID_COPY_SELECTED, selectionStart != selectionEnd);
-	menu.Append(ID_COPY_ALL, "Copy all");
+	menu.Append(ID_COPY_ALL, "Copy all\tCtrl+Shift+C");
 	menu.Enable(ID_COPY_ALL, !IsEmpty());
 	menu.AppendSeparator();
 	menu.Append(ID_CLEAR, "Clear history...");
@@ -181,10 +187,14 @@ void TerminalHistoryView::OnCopySelected(wxCommandEvent&) {
 	Copy();
 }
 
-void TerminalHistoryView::OnCopyAll(wxCommandEvent&) {
+void TerminalHistoryView::CopyAll() {
 	if (IsEmpty() || !wxTheClipboard->Open()) return;
 	wxTheClipboard->SetData(new wxTextDataObject(GetValue()));
 	wxTheClipboard->Close();
+}
+
+void TerminalHistoryView::OnCopyAll(wxCommandEvent&) {
+	CopyAll();
 }
 
 void TerminalHistoryView::OnClear(wxCommandEvent&) {
