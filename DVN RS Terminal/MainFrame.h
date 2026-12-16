@@ -15,6 +15,7 @@ class wxButton;
 class wxCloseEvent;
 class wxComboBox;
 class wxCommandEvent;
+class wxContextMenuEvent;
 class wxKeyEvent;
 class wxMouseEvent;
 class wxStaticText;
@@ -39,6 +40,7 @@ private:
 	void OnSend(wxCommandEvent& event);
 	void OnInputEnter(wxCommandEvent& event);
 	void OnInputKeyDown(wxKeyEvent& event);
+	void OnInputContextMenu(wxContextMenuEvent& event);
 	void OnPortDropdown(wxCommandEvent& event);
 	void OnPortKeyDown(wxKeyEvent& event);
 	void OnPortMouseWheel(wxMouseEvent& event);

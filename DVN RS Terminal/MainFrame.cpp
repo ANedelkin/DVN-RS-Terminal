@@ -1,5 +1,6 @@
 #include "MainFrame.h"
 
+#include "InputContextMenu.h"
 #include "ProductInfo.h"
 #include "SerialPort.h"
 #include "SerialSession.h"
@@ -95,6 +96,7 @@ void MainFrame::BuildInterface() {
 	sendButton_->Bind(wxEVT_BUTTON, &MainFrame::OnSend, this);
 	input_->Bind(wxEVT_TEXT_ENTER, &MainFrame::OnInputEnter, this);
 	input_->Bind(wxEVT_KEY_DOWN, &MainFrame::OnInputKeyDown, this);
+	input_->Bind(wxEVT_CONTEXT_MENU, &MainFrame::OnInputContextMenu, this);
 	portChoice_->Bind(wxEVT_COMBOBOX_DROPDOWN,
 		&MainFrame::OnPortDropdown, this);
 	portChoice_->Bind(wxEVT_KEY_DOWN, &MainFrame::OnPortKeyDown, this);
@@ -225,6 +227,10 @@ void MainFrame::OnInputKeyDown(wxKeyEvent& event) {
 		return;
 	}
 	event.Skip();
+}
+
+void MainFrame::OnInputContextMenu(wxContextMenuEvent&) {
+	ShowInputContextMenu(*input_);
 }
 
 void MainFrame::OnPortDropdown(wxCommandEvent& event) {

@@ -66,6 +66,7 @@
   <ItemGroup>
     <ClCompile Include="App.cpp" />
     <ClCompile Include="CommandHistory.cpp" />
+	<ClCompile Include="InputContextMenu.cpp" />
     <ClCompile Include="MainFrame.cpp" />
     <ClCompile Include="SerialPort.cpp" />
     <ClCompile Include="SerialSession.cpp" />
@@ -75,6 +76,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="CommandHistory.h" />
+	<ClInclude Include="InputContextMenu.h" />
     <ClInclude Include="MainFrame.h" />
     <ClInclude Include="ProductInfo.h" />
     <ClInclude Include="SerialPort.h" />
