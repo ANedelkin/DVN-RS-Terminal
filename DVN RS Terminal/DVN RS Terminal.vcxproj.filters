@@ -3,6 +3,7 @@
   <ItemGroup>
     <Filter Include="Source Files"><UniqueIdentifier>{685BBE9D-798C-4747-84D2-2E76705D5FE1}</UniqueIdentifier><Extensions>cpp;c</Extensions></Filter>
     <Filter Include="Header Files"><UniqueIdentifier>{3A96DD8B-E44B-432A-B97F-7AB9105BEAF1}</UniqueIdentifier><Extensions>h;hpp</Extensions></Filter>
+    <Filter Include="Resource Files"><UniqueIdentifier>{932C51BC-8CD7-42F4-A11B-EA50C184E22C}</UniqueIdentifier><Extensions>rc;ico;cur;bmp</Extensions></Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="App.cpp"><Filter>Source Files</Filter></ClCompile>
@@ -24,5 +25,11 @@
     <ClInclude Include="SerialSettings.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="Status.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="TerminalHistoryView.h"><Filter>Header Files</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="DVN RS Terminal.rc"><Filter>Resource Files</Filter></ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="..\assets\DVN RS Terminal.ico"><Filter>Resource Files</Filter></Image>
   </ItemGroup>
 </Project>

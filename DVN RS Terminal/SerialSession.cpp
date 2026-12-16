@@ -113,20 +113,29 @@ void SerialSession::Send(std::vector<unsigned char> bytes) {
 	});
 }
 
-void SerialSession::Shutdown() {
+void SerialSession::RequestShutdown() {
 	if (shuttingDown_) return;
 	shuttingDown_ = true;
+	SetEvtHandlerEnabled(false);
 	queuedOpen_ = false;
 	queuedPortName_.clear();
 	if (activeOpenCancelled_) activeOpenCancelled_->store(true);
 	if (openThread_.joinable()) CancelSynchronousIo(openThread_.native_handle());
 	state_ = SerialSessionState::Closing;
+}
+
+void SerialSession::WaitForShutdown() {
+	if (!shuttingDown_) RequestShutdown();
 	if (serialPort_) serialPort_->Close();
 	if (openThread_.joinable()) openThread_.join();
 	if (sendThread_.joinable()) sendThread_.join();
 	serialPort_.reset();
 	sendInProgress_ = false;
-	DeletePendingEvents();
+}
+
+void SerialSession::Shutdown() {
+	RequestShutdown();
+	WaitForShutdown();
 }
 
 SerialSessionState SerialSession::GetState() const {

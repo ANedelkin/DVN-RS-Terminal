@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 class SerialSession;
@@ -21,6 +22,8 @@ class wxMouseEvent;
 class wxStaticText;
 class wxTextCtrl;
 class wxThreadEvent;
+class wxTimer;
+class wxTimerEvent;
 
 class MainFrame : public wxFrame {
 public:
@@ -50,6 +53,8 @@ private:
 	void OnSessionBytesSent(wxThreadEvent& event);
 	void OnSessionError(wxThreadEvent& event);
 	void OnFrameClose(wxCloseEvent& event);
+	void OnShutdownDelay(wxTimerEvent& event);
+	void OnShutdownComplete(wxThreadEvent& event);
 
 	wxComboBox* portChoice_ = nullptr;
 	wxButton* openButton_ = nullptr;
@@ -61,5 +66,7 @@ private:
 	std::vector<std::wstring> portNames_;
 	CommandHistory commandHistory_;
 	std::unique_ptr<SerialSession> session_;
+	std::unique_ptr<wxTimer> shutdownTimer_;
+	std::thread shutdownThread_;
 	bool closing_ = false;
 };

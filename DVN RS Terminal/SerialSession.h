@@ -21,6 +21,8 @@ public:
 	void UpdateQueuedPort(std::wstring portName);
 	void CancelOrClose();
 	void Send(std::vector<unsigned char> bytes);
+	void RequestShutdown();
+	void WaitForShutdown();
 	void Shutdown();
 
 	SerialSessionState GetState() const;

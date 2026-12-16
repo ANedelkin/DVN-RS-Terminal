@@ -11,6 +11,7 @@
 #include <wx/button.h>
 #include <wx/combobox.h>
 #include <wx/event.h>
+#include <wx/icon.h>
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
 #include <wx/sizer.h>
@@ -18,9 +19,13 @@
 #include <wx/stattext.h>
 #include <wx/settings.h>
 #include <wx/textctrl.h>
+#include <wx/timer.h>
 
 #include <cstdint>
 #include <utility>
+
+wxDECLARE_EVENT(EVT_SHUTDOWN_COMPLETE, wxThreadEvent);
+wxDEFINE_EVENT(EVT_SHUTDOWN_COMPLETE, wxThreadEvent);
 
 namespace {
 
@@ -30,7 +35,9 @@ const wxColour CONNECTED_TEXT(0, 125, 70);
 
 MainFrame::MainFrame()
 	: wxFrame(nullptr, wxID_ANY, PRODUCT_NAME),
-	  session_(std::make_unique<SerialSession>(*this)) {
+	  session_(std::make_unique<SerialSession>(*this)),
+	  shutdownTimer_(std::make_unique<wxTimer>(this)) {
+	SetIcon(wxICON(app_icon));
 	BuildInterface();
 	SetSize(wxSize(FromDIP(820), FromDIP(560)));
 	SetMinSize(wxSize(FromDIP(580), FromDIP(360)));
@@ -44,12 +51,18 @@ MainFrame::MainFrame()
 		&MainFrame::OnSessionBytesSent, this);
 	Bind(EVT_SERIAL_SESSION_ERROR, &MainFrame::OnSessionError, this);
 	Bind(wxEVT_CLOSE_WINDOW, &MainFrame::OnFrameClose, this);
+	Bind(wxEVT_TIMER, &MainFrame::OnShutdownDelay, this,
+		shutdownTimer_->GetId());
+	Bind(EVT_SHUTDOWN_COMPLETE, &MainFrame::OnShutdownComplete, this);
 
 	RefreshPorts();
 	UpdateControls();
 }
 
-MainFrame::~MainFrame() = default;
+MainFrame::~MainFrame() {
+	shutdownTimer_->Stop();
+	if (shutdownThread_.joinable()) shutdownThread_.join();
+}
 
 void MainFrame::BuildInterface() {
 	auto* rootPanel = new wxPanel(this);
@@ -320,7 +333,41 @@ void MainFrame::OnSessionError(wxThreadEvent& event) {
 }
 
 void MainFrame::OnFrameClose(wxCloseEvent& event) {
+	if (closing_) {
+		if (event.CanVeto()) event.Veto();
+		return;
+	}
+
 	closing_ = true;
-	session_->Shutdown();
-	event.Skip();
+	portChoice_->Disable();
+	openButton_->Disable();
+	closeButton_->Disable();
+	input_->Disable();
+	sendButton_->Disable();
+	SetConnectionStatus("Closing...");
+	session_->RequestShutdown();
+
+	if (!event.CanVeto()) {
+		session_->WaitForShutdown();
+		event.Skip();
+		return;
+	}
+
+	event.Veto();
+	shutdownTimer_->StartOnce(3000);
+	shutdownThread_ = std::thread([this]() {
+		session_->WaitForShutdown();
+		wxQueueEvent(this, new wxThreadEvent(EVT_SHUTDOWN_COMPLETE));
+	});
+}
+
+void MainFrame::OnShutdownDelay(wxTimerEvent&) {
+	if (closing_)
+		SetConnectionStatus("Still closing serial connection...");
+}
+
+void MainFrame::OnShutdownComplete(wxThreadEvent&) {
+	shutdownTimer_->Stop();
+	if (shutdownThread_.joinable()) shutdownThread_.join();
+	Destroy();
 }

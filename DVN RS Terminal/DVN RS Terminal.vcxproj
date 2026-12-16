@@ -86,6 +86,12 @@
     <ClInclude Include="Status.h" />
     <ClInclude Include="TerminalHistoryView.h" />
   </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="DVN RS Terminal.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="..\assets\DVN RS Terminal.ico" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />
 </Project>
